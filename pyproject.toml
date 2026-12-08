@@ -4,22 +4,28 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "neverthrow"
-version = "0.2.3"
+version = "0.3.0"
 authors = [{ name="ورد", email="kasimeka@tuta.io" }]
 description = "An implementation of the either monad (rust's Result type)"
 readme = "readme.md"
 requires-python = ">=3.14"
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Operating System :: OS Independent",
 ]
-license = "AGPL-1.0-only"
+license = "AGPL-3.0-only"
 license-files = ["LICEN[CS]E*"]
 
 [project.urls]
 Homepage = "https://github.com/kasimeka/neverthrow.py"
 Issues = "https://github.com/kasimeka/neverthrow.py/issues"
 
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 addopts = ["-v"]
+asyncio_default_fixture_loop_scope = "function"

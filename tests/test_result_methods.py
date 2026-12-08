@@ -1,8 +1,20 @@
-# pyright: reportUnknownArgumentType=false,reportUnknownVariableType=false,reportUnknownMemberType=false,reportArgumentType=false
+# pyright: reportUnknownArgumentType=false,reportUnknownVariableType=false,reportUnknownMemberType=false
 """Comprehensive tests for all Result methods."""
 
+import inspect
+
 from neverthrow import result
-from neverthrow.result import Ok, Err, Result, is_ok, is_err, wrap, wrap_async
+from neverthrow.result import (
+    Ok,
+    Err,
+    Result,
+    is_ok,
+    is_err,
+    wrap,
+    wrap_async,
+    flat_wrap,
+    flat_wrap_async,
+)
 import pytest
 
 
@@ -478,3 +490,123 @@ class TestPure:
         assert r_str.value == "hello"
         assert is_ok(r_list)
         assert r_list.value == [1, 2, 3]
+
+
+class TestEquality:
+    """Tests for __eq__ and __hash__"""
+
+    def test_ok_equals_ok_with_equal_value(self):
+        assert Ok(42) == Ok(42)
+        assert Ok(42) != Ok(43)
+
+    def test_err_equals_err_with_equal_error(self):
+        assert Err("e") == Err("e")
+        assert Err("e") != Err("f")
+
+    def test_ok_never_equals_err(self):
+        assert Ok(1) != Err(1)
+        assert Err(1) != Ok(1)
+
+    def test_not_equal_to_bare_value(self):
+        assert Ok(1) != 1
+        assert Err("e") != "e"
+
+    def test_equal_results_hash_equal(self):
+        assert hash(Ok(1)) == hash(Ok(1))
+        assert len({Ok(1), Ok(1), Err(1), Err(1)}) == 2
+
+    def test_unhashable_value_is_unhashable(self):
+        with pytest.raises(TypeError):
+            _ = hash(Ok([1]))
+
+
+class TestImmutability:
+    """Ok and Err fields cannot be reassigned"""
+
+    def test_ok_value_is_read_only(self):
+        r = Ok(1)
+        with pytest.raises(AttributeError):
+            r.value = 2  # pyright: ignore[reportAttributeAccessIssue]
+
+    def test_err_error_is_read_only(self):
+        r = Err("e")
+        with pytest.raises(AttributeError):
+            r.error = "f"  # pyright: ignore[reportAttributeAccessIssue]
+
+    def test_no_new_attributes(self):
+        r = Ok(1)
+        with pytest.raises(AttributeError):
+            r.other = 2  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class TestPatternMatching:
+    """Ok and Err support positional match patterns"""
+
+    def test_match_ok_and_err(self):
+        def describe(r: Result[int, str]) -> str:
+            match r:
+                case Ok(v):
+                    return f"ok {v}"
+                case Err(e):
+                    return f"err {e}"
+
+        assert describe(Ok(1)) == "ok 1"
+        assert describe(Err("x")) == "err x"
+
+
+class TestErrorTypeChanges:
+    """map_err and or_else can change the error type of a Result"""
+
+    def test_map_err_with_typed_function(self):
+        def to_len(e: str) -> int:
+            return len(e)
+
+        r: Result[int, str] = Err("abc")
+        assert r.map_err(to_len) == Err(3)
+
+    def test_or_else_with_new_error_type(self):
+        def recover(e: str) -> Result[int, int]:
+            return Err(len(e))
+
+        r: Result[int, str] = Err("abc")
+        assert r.or_else(recover) == Err(3)
+
+
+class TestWrapMetadata:
+    """wrap and friends keep the wrapped function's metadata"""
+
+    def test_wrap_keeps_name_and_doc(self):
+        def add(a: int, b: int) -> int:
+            """adds"""
+            return a + b
+
+        wrapped = wrap(add)
+        assert wrapped.__name__ == "add"
+        assert wrapped.__doc__ == "adds"
+        assert inspect.unwrap(wrapped) is add
+
+    def test_flat_wrap_keeps_name(self):
+        def f() -> Result[int, str]:
+            return Ok(1)
+
+        assert flat_wrap(f).__name__ == "f"
+
+    def test_wrap_async_keeps_name_and_stays_a_coroutine_function(self):
+        async def f() -> int:
+            return 1
+
+        wrapped = wrap_async(f)
+        assert wrapped.__name__ == "f"
+        assert inspect.iscoroutinefunction(wrapped)
+
+    @pytest.mark.asyncio
+    async def test_flat_wrap_async(self):
+        @flat_wrap_async
+        async def f(fail: bool) -> Result[int, str]:
+            if fail:
+                raise ValueError("boom")
+            return Err("plain")
+
+        assert await f(False) == Err("plain")
+        r = await f(True)
+        assert is_err(r) and isinstance(r.error, ValueError)

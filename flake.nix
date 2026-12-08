@@ -16,7 +16,7 @@
         packages = with pkgs; [
           basedpyright
           ruff
-          python314
+          python315
         ];
         shellHook = ''
           [ -d .venv ] && . .venv/bin/activate || {

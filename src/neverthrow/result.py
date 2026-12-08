@@ -1,5 +1,6 @@
-from collections.abc import Awaitable
-from typing import Callable, Generic, Literal, TypeIs, TypeVar, final, override
+import functools
+from collections.abc import Awaitable, Callable
+from typing import Literal, Never, TypeIs, final, override
 
 type Result[T, E] = Ok[T] | Err[E]
 
@@ -12,8 +13,9 @@ def is_err[T, E](r: Result[T, E]) -> TypeIs[Err[E]]:
     return r._is_err()  # pyright: ignore[reportPrivateUsage]
 
 
-def wrap[T](func: Callable[..., T]) -> Callable[..., Result[T, Exception]]:
-    def decorator(*args: object, **kwargs: object) -> Result[T, Exception]:
+def wrap[**P, T](func: Callable[P, T]) -> Callable[P, Result[T, Exception]]:
+    @functools.wraps(func)
+    def decorator(*args: P.args, **kwargs: P.kwargs) -> Result[T, Exception]:
         try:
             return Ok(func(*args, **kwargs))
         except Exception as e:
@@ -22,10 +24,11 @@ def wrap[T](func: Callable[..., T]) -> Callable[..., Result[T, Exception]]:
     return decorator
 
 
-def flat_wrap[T, E](
-    func: Callable[..., Result[T, E]],
-) -> Callable[..., Result[T, E | Exception]]:
-    def decorator(*args: object, **kwargs: object) -> Result[T, E | Exception]:
+def flat_wrap[**P, T, E](
+    func: Callable[P, Result[T, E]],
+) -> Callable[P, Result[T, E | Exception]]:
+    @functools.wraps(func)
+    def decorator(*args: P.args, **kwargs: P.kwargs) -> Result[T, E | Exception]:
         try:
             return func(*args, **kwargs)
         except Exception as e:
@@ -34,10 +37,11 @@ def flat_wrap[T, E](
     return decorator
 
 
-def wrap_async[T](
-    func: Callable[..., Awaitable[T]],
-) -> Callable[..., Awaitable[Result[T, Exception]]]:
-    async def decorator(*args: object, **kwargs: object) -> Result[T, Exception]:
+def wrap_async[**P, T](
+    func: Callable[P, Awaitable[T]],
+) -> Callable[P, Awaitable[Result[T, Exception]]]:
+    @functools.wraps(func)
+    async def decorator(*args: P.args, **kwargs: P.kwargs) -> Result[T, Exception]:
         try:
             return Ok(await func(*args, **kwargs))
         except Exception as e:
@@ -46,10 +50,11 @@ def wrap_async[T](
     return decorator
 
 
-def flat_wrap_async[T, E](
-    func: Callable[..., Awaitable[Result[T, E]]],
-) -> Callable[..., Awaitable[Result[T, E | Exception]]]:
-    async def decorator(*args: object, **kwargs: object) -> Result[T, E | Exception]:
+def flat_wrap_async[**P, T, E](
+    func: Callable[P, Awaitable[Result[T, E]]],
+) -> Callable[P, Awaitable[Result[T, E | Exception]]]:
+    @functools.wraps(func)
+    async def decorator(*args: P.args, **kwargs: P.kwargs) -> Result[T, E | Exception]:
         try:
             return await func(*args, **kwargs)
         except Exception as e:
@@ -62,20 +67,35 @@ def pure[T, _E](value: T) -> Result[T, _E]:
     return Ok(value)
 
 
-T = TypeVar("T", covariant=True)
-E = TypeVar("E", covariant=True)
+# both variants must stay covariant in their type parameter:
+# - callbacks that a variant never calls take `Never`, so any callable fits.
+# - fields are read-only properties. not frozen dataclasses: on 3.13+ type
+#   checkers synthesize `__replace__(**changes: T)`, which makes T invariant.
 
 
 @final
-class Ok(Generic[T]):
+class Ok[T]:
+    __slots__ = ("_value",)
     __match_args__ = ("value",)
 
-    def __init__(self, value: T):
-        self.value: T = value
+    def __init__(self, value: T) -> None:
+        self._value = value
+
+    @property
+    def value(self) -> T:
+        return self._value
 
     @override
     def __repr__(self) -> str:
-        return f"Ok({self.value!r})"
+        return f"Ok({self._value!r})"
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Ok) and self._value == other._value
+
+    @override
+    def __hash__(self) -> int:
+        return hash((Ok, self._value))
 
     def _is_ok(self) -> Literal[True]:
         return True
@@ -83,31 +103,31 @@ class Ok(Generic[T]):
     def _is_err(self) -> Literal[False]:
         return False
 
-    def and_then[NewT, E](
-        self, func: Callable[[T], Result[NewT, E]]
-    ) -> Result[NewT, E]:
+    def and_then[NewT, NewE](
+        self, func: Callable[[T], Result[NewT, NewE]]
+    ) -> Result[NewT, NewE]:
         return func(self.value)
 
     def map[NewT](self, func: Callable[[T], NewT]) -> Ok[NewT]:
         return Ok(func(self.value))
 
-    def map_err[_E](self, _func: Callable[[_E], _E]) -> Ok[T]:
+    def map_err(self, _func: Callable[[Never], object]) -> Ok[T]:
         return self
 
-    def or_else[_E](self, _func: Callable[[_E], Result[T, _E]]) -> Result[T, _E]:
+    def or_else(self, _func: Callable[[Never], object]) -> Ok[T]:
         return self
 
     def unwrap_or(self, _default: object) -> T:
         return self.value
 
-    def unwrap_or_else[_E](self, _func: Callable[[_E], T]) -> T:
+    def unwrap_or_else(self, _func: Callable[[Never], object]) -> T:
         return self.value
 
     def inspect(self, func: Callable[[T], object]) -> Ok[T]:
         _ = func(self.value)
         return self
 
-    def inspect_err[_E](self, _func: Callable[[_E], object]) -> Ok[T]:
+    def inspect_err(self, _func: Callable[[Never], object]) -> Ok[T]:
         return self
 
     def flatten[InnerT, InnerE](
@@ -117,15 +137,28 @@ class Ok(Generic[T]):
 
 
 @final
-class Err(Generic[E]):
+class Err[E]:
+    __slots__ = ("_error",)
     __match_args__ = ("error",)
 
-    def __init__(self, error: E):
-        self.error: E = error
+    def __init__(self, error: E) -> None:
+        self._error = error
+
+    @property
+    def error(self) -> E:
+        return self._error
 
     @override
     def __repr__(self) -> str:
-        return f"Err({self.error!r})"
+        return f"Err({self._error!r})"
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Err) and self._error == other._error
+
+    @override
+    def __hash__(self) -> int:
+        return hash((Err, self._error))
 
     def _is_ok(self) -> Literal[False]:
         return False
@@ -133,16 +166,18 @@ class Err(Generic[E]):
     def _is_err(self) -> Literal[True]:
         return True
 
-    def and_then[_T, _U](self, _func: Callable[[_T], Result[_U, E]]) -> Err[E]:
+    def and_then(self, _func: Callable[[Never], object]) -> Err[E]:
         return self
 
-    def map[_T, _U](self, _func: Callable[[_T], _U]) -> Err[E]:
+    def map(self, _func: Callable[[Never], object]) -> Err[E]:
         return self
 
     def map_err[NewE](self, func: Callable[[E], NewE]) -> Err[NewE]:
         return Err(func(self.error))
 
-    def or_else[T](self, func: Callable[[E], Result[T, E]]) -> Result[T, E]:
+    def or_else[NewT, NewE](
+        self, func: Callable[[E], Result[NewT, NewE]]
+    ) -> Result[NewT, NewE]:
         return func(self.error)
 
     def unwrap_or[T](self, default: T) -> T:
@@ -151,12 +186,12 @@ class Err(Generic[E]):
     def unwrap_or_else[T](self, func: Callable[[E], T]) -> T:
         return func(self.error)
 
-    def inspect[_T](self, _func: Callable[[_T], object]) -> Err[E]:
+    def inspect(self, _func: Callable[[Never], object]) -> Err[E]:
         return self
 
     def inspect_err(self, func: Callable[[E], object]) -> Err[E]:
         _ = func(self.error)
         return self
 
-    def flatten[_T](self: Err[E]) -> Err[E]:
+    def flatten(self) -> Err[E]:
         return self

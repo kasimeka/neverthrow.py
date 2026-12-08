@@ -1,4 +1,4 @@
-# pyright: reportUnknownArgumentType=false,reportUnknownVariableType=false,reportUnknownMemberType=false,reportArgumentType=false
+# pyright: reportUnknownArgumentType=false,reportUnknownVariableType=false,reportUnknownMemberType=false
 """Tests to validate that Result[T, E] satisfies the monad laws."""
 
 from neverthrow import result
