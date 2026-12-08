@@ -1,16 +1,16 @@
 import functools
 from collections.abc import Awaitable, Callable
-from typing import Literal, Never, TypeIs, final, override
+from typing import Never, TypeIs, final, override
 
 type Result[T, E] = Ok[T] | Err[E]
 
 
 def is_ok[T, E](r: Result[T, E]) -> TypeIs[Ok[T]]:
-    return r._is_ok()  # pyright: ignore[reportPrivateUsage]
+    return isinstance(r, Ok)
 
 
 def is_err[T, E](r: Result[T, E]) -> TypeIs[Err[E]]:
-    return r._is_err()  # pyright: ignore[reportPrivateUsage]
+    return isinstance(r, Err)
 
 
 def wrap[**P, T](func: Callable[P, T]) -> Callable[P, Result[T, Exception]]:
@@ -18,7 +18,7 @@ def wrap[**P, T](func: Callable[P, T]) -> Callable[P, Result[T, Exception]]:
     def decorator(*args: P.args, **kwargs: P.kwargs) -> Result[T, Exception]:
         try:
             return Ok(func(*args, **kwargs))
-        except Exception as e:
+        except Exception as e:  # ruff: ignore[blind-except] - turning any exception into Err is the point
             return Err(e)
 
     return decorator
@@ -31,7 +31,7 @@ def flat_wrap[**P, T, E](
     def decorator(*args: P.args, **kwargs: P.kwargs) -> Result[T, E | Exception]:
         try:
             return func(*args, **kwargs)
-        except Exception as e:
+        except Exception as e:  # ruff: ignore[blind-except] - turning any exception into Err is the point
             return Err(e)
 
     return decorator
@@ -44,7 +44,7 @@ def wrap_async[**P, T](
     async def decorator(*args: P.args, **kwargs: P.kwargs) -> Result[T, Exception]:
         try:
             return Ok(await func(*args, **kwargs))
-        except Exception as e:
+        except Exception as e:  # ruff: ignore[blind-except] - turning any exception into Err is the point
             return Err(e)
 
     return decorator
@@ -57,13 +57,13 @@ def flat_wrap_async[**P, T, E](
     async def decorator(*args: P.args, **kwargs: P.kwargs) -> Result[T, E | Exception]:
         try:
             return await func(*args, **kwargs)
-        except Exception as e:
+        except Exception as e:  # ruff: ignore[blind-except] - turning any exception into Err is the point
             return Err(e)
 
     return decorator
 
 
-def pure[T, _E](value: T) -> Result[T, _E]:
+def pure[T, E = Never](value: T) -> Result[T, E]:
     return Ok(value)
 
 
@@ -97,13 +97,7 @@ class Ok[T]:
     def __hash__(self) -> int:
         return hash((Ok, self._value))
 
-    def _is_ok(self) -> Literal[True]:
-        return True
-
-    def _is_err(self) -> Literal[False]:
-        return False
-
-    def and_then[NewT, NewE](
+    def and_then[NewT = Never, NewE = Never](
         self, func: Callable[[T], Result[NewT, NewE]]
     ) -> Result[NewT, NewE]:
         return func(self.value)
@@ -130,7 +124,7 @@ class Ok[T]:
     def inspect_err(self, _func: Callable[[Never], object]) -> Ok[T]:
         return self
 
-    def flatten[InnerT, InnerE](
+    def flatten[InnerT = Never, InnerE = Never](
         self: Ok[Result[InnerT, InnerE]],
     ) -> Result[InnerT, InnerE]:
         return self.value
@@ -160,12 +154,6 @@ class Err[E]:
     def __hash__(self) -> int:
         return hash((Err, self._error))
 
-    def _is_ok(self) -> Literal[False]:
-        return False
-
-    def _is_err(self) -> Literal[True]:
-        return True
-
     def and_then(self, _func: Callable[[Never], object]) -> Err[E]:
         return self
 
@@ -175,12 +163,12 @@ class Err[E]:
     def map_err[NewE](self, func: Callable[[E], NewE]) -> Err[NewE]:
         return Err(func(self.error))
 
-    def or_else[NewT, NewE](
+    def or_else[NewT = Never, NewE = Never](
         self, func: Callable[[E], Result[NewT, NewE]]
     ) -> Result[NewT, NewE]:
         return func(self.error)
 
-    def unwrap_or[T](self, default: T) -> T:
+    def unwrap_or[T](self, default: T) -> T:  # ruff: ignore[no-self-use] - mirrors Ok.unwrap_or
         return default
 
     def unwrap_or_else[T](self, func: Callable[[E], T]) -> T:

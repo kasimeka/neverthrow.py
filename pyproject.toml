@@ -25,7 +25,35 @@ Issues = "https://github.com/kasimeka/neverthrow.py/issues"
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio"]
 
-[tool.pytest.ini_options]
+[tool.pytest]
 pythonpath = ["src"]
 addopts = ["-v"]
+strict = true
+filterwarnings = ["error"]
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff.lint]
+preview = true
+select = ["ALL"]
+ignore = [
+    "D1",                                # docstrings only where they say more than the signature
+    "incorrect-blank-line-before-class", # conflicts with D211
+    "multi-line-summary-second-line",    # conflicts with D212
+    "missing-trailing-comma",            # conflicts with ruff format
+    "missing-copyright-notice",          # licence lives in LICENSE, not in per-file headers
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/neverthrow/result.py" = [
+    "typing-only-standard-library-import", # public annotations must resolve at runtime (get_type_hints)
+]
+"tests/**" = [
+    "assert",                 # pytest asserts
+    "magic-value-comparison", # literal expected values
+    "no-self-use",            # pytest test classes group tests; methods need no state
+    "unused-async",           # coroutines under test need not await anything
+]
+
+[tool.basedpyright]
+typeCheckingMode = "all"
+pythonVersion = "3.14"
